@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Force global page background from White to Dark Gray */
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background: linear-gradient(180deg, #ffffff 0%, #94a3b8 50%, #334155 100%) !important;
+}
+
+/* Force container transparency so the background shows through */
+#root > div {
+  background: transparent !important;
+}
