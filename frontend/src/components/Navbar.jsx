@@ -1,6 +1,5 @@
 import React from 'react';
-import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/react";
-
+import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/clerk-react";
 export default function Navbar({ activeTab, setActiveTab }) {
   return (
     <nav className="sticky top-4 z-50 max-w-7xl mx-auto px-4">
