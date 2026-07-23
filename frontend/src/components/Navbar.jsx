@@ -1,4 +1,5 @@
 import React from 'react';
+import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/react";
 
 export default function Navbar({ activeTab, setActiveTab }) {
   return (
@@ -40,13 +41,31 @@ export default function Navbar({ activeTab, setActiveTab }) {
           </button>
         </div>
 
-        {/* CTA Button */}
-        <button
-          onClick={() => setActiveTab('helpboard')}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 py-2.5 rounded-xl text-xs transition shadow-md shadow-blue-600/20 shrink-0"
-        >
-          Contribute Now
-        </button>
+        {/* Right Section: Actions & Auth Buttons */}
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            onClick={() => setActiveTab('helpboard')}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-xl text-xs transition shadow-md shadow-blue-600/20"
+          >
+            Contribute Now
+          </button>
+
+          {/* Shown when user is NOT logged in */}
+          <SignedOut>
+            <SignInButton mode="modal">
+              <button className="border border-slate-300 hover:border-slate-400 text-slate-700 hover:text-slate-900 font-bold px-4 py-2.5 rounded-xl text-xs transition">
+                Sign In
+              </button>
+            </SignInButton>
+          </SignedOut>
+
+          {/* Shown when user IS logged in */}
+          <SignedIn>
+            <div className="flex items-center pl-2">
+              <UserButton afterSignOutUrl="/" />
+            </div>
+          </SignedIn>
+        </div>
 
       </div>
     </nav>
