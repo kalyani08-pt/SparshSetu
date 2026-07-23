@@ -1,5 +1,5 @@
 import React from 'react';
-import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/clerk-react";
+import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/react";
 
 export default function Navbar({ activeTab, setActiveTab }) {
   return (
@@ -41,7 +41,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
           </button>
         </div>
 
-        {/* Right Section: Actions & Auth */}
+        {/* Right Section: Actions & Auth Buttons */}
         <div className="flex items-center gap-3 shrink-0">
           <button
             onClick={() => setActiveTab('helpboard')}
@@ -50,7 +50,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
             Contribute Now
           </button>
 
-          {/* Direct Clerk Auth components */}
+          {/* Signed Out View */}
           <SignedOut>
             <SignInButton mode="modal">
               <button className="border border-slate-300 hover:border-slate-400 text-slate-700 hover:text-slate-900 font-bold px-4 py-2.5 rounded-xl text-xs transition">
@@ -59,6 +59,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
             </SignInButton>
           </SignedOut>
 
+          {/* Signed In View */}
           <SignedIn>
             <div className="flex items-center pl-2">
               <UserButton afterSignOutUrl="/" />
