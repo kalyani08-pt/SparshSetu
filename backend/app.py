@@ -690,11 +690,11 @@ def api_upload():
             400
         )
 
-    except Exception:
+    except Exception as exc:
 
-        # Do not print sensitive document contents.
         app.logger.error(
-            "Document processing failed"
+            "Document processing failed: type=%s",
+            type(exc).__name__
         )
 
         return error_response(
