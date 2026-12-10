@@ -1,4 +1,4 @@
-
+import { createPortal } from 'react-dom';
 import React, { useState, useEffect, useRef } from 'react';
 import { useUser, useAuth } from '@clerk/react';
 
@@ -699,9 +699,9 @@ export default function HelpBoard() {
 
       {/* CREATE POST MODAL */}
 
-      {showNewPostModal && (
+      {showNewPostModal && createPortal(
 
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
 
           <div
             role="dialog"
@@ -899,10 +899,11 @@ export default function HelpBoard() {
 
           </div>
 
-        </div>
-
+                </div>,
+        document.body
       )}
 
     </div>
+
   );
 }
