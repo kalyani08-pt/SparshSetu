@@ -18,6 +18,10 @@ def require_auth(func):
 
         secret_key = os.getenv("CLERK_SECRET_KEY")
 
+        jwt_key = os.getenv(
+            "CLERK_JWT_KEY", ""
+        ).strip().replace("\\n", "\n")
+
         authorized_parties = [
             origin.strip()
             for origin in os.getenv(
@@ -26,7 +30,8 @@ def require_auth(func):
             if origin.strip()
         ]
 
-        if not secret_key or not authorized_parties:
+        if not jwt_key or not authorized_parties:
+
             current_app.logger.error(
                 "Clerk authentication configuration missing"
             )
@@ -50,6 +55,7 @@ def require_auth(func):
                 request,
                 AuthenticateRequestOptions(
                     secret_key=secret_key,
+                    jwt_key=jwt_key,
                     authorized_parties=authorized_parties
                 )
             )
@@ -67,6 +73,12 @@ def require_auth(func):
                 return jsonify({
                     "success": False,
                     "error": "Invalid or expired session"
+                }), 401
+
+            if state.payload.get("azp") not in authorized_parties:
+                return jsonify({
+                    "success": False,
+                    "error": "Unauthorized application origin"
                 }), 401
 
             user_id = state.payload.get("sub")
