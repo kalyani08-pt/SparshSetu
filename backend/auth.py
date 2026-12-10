@@ -1,0 +1,69 @@
+import os
+from functools import wraps
+from pathlib import Path
+from dotenv import load_dotenv
+from flask import request, jsonify, g
+from clerk_backend_api import (
+    authenticate_request,
+    AuthenticateRequestOptions
+)
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+
+def require_auth(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+
+        secret_key = os.getenv("CLERK_SECRET_KEY")
+
+        authorized_parties = [
+            origin.strip()
+            for origin in os.getenv(
+                "CLERK_AUTHORIZED_PARTIES", ""
+            ).split(",")
+            if origin.strip()
+        ]
+
+        if not secret_key or not authorized_parties:
+            return jsonify({
+                "success": False,
+                "error": "Authentication not configured"
+            }), 503
+
+        if not request.headers.get(
+            "Authorization", ""
+        ).startswith("Bearer "):
+            return jsonify({
+                "success": False,
+                "error": "Authentication required"
+            }), 401
+
+        try:
+            state = authenticate_request(
+                request,
+                AuthenticateRequestOptions(
+                    secret_key=secret_key,
+                    authorized_parties=authorized_parties
+                )
+            )
+
+            if not state.is_signed_in or not state.payload:
+                raise ValueError("Invalid session")
+
+            user_id = state.payload.get("sub")
+
+            if not isinstance(user_id, str) or not user_id:
+                raise ValueError("Missing user identity")
+
+            g.user_id = user_id
+
+        except Exception:
+            return jsonify({
+                "success": False,
+                "error": "Invalid or expired session"
+            }), 401
+
+        return func(*args, **kwargs)
+
+    return wrapper

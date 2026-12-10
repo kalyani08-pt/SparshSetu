@@ -1,114 +1,450 @@
-import React, { useState } from 'react';
+
+import React, { useState, useEffect, useRef } from 'react';
+import { useUser, useAuth } from '@clerk/react';
+
+const EMPTY_POST = {
+  category: 'Education',
+  location: '',
+  phone: '',
+  email: '',
+  title: '',
+  description: ''
+};
+
+const INPUT_STYLE =
+  'w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-slate-800 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none mt-1';
+
+const LABEL_STYLE =
+  'text-[11px] font-bold text-slate-500 uppercase';
 
 export default function HelpBoard() {
+  const { user } = useUser();
+  const { getToken } = useAuth();
+
+  // STATE MANAGEMENT
   const [activeFilter, setActiveFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
-
-  const [posts, setPosts] = useState([
-    {
-      id: 1,
-      author: 'Sunita Patil',
-      role: 'Parent',
-      category: 'Education',
-      location: 'Pune, Maharashtra',
-      phone: '+91 98220 12345',
-      email: 'sunita.patil@gmail.com',
-      time: '2 hours ago',
-      title: 'Seeking Grade 8 textbooks & stationery set',
-      description: 'My daughter is entering 8th grade this term. Looking for direct donation of used textbooks or stationery supplies for her school year.',
-      comments: [
-        { id: 101, user: 'Ramesh K.', avatarBg: 'bg-emerald-500', text: 'I have 8th grade science and math books in good condition. Called Sunita tai to arrange delivery!' },
-      ],
-    },
-    {
-      id: 2,
-      author: 'Aakash Shinde',
-      role: 'Volunteer',
-      category: 'Healthcare',
-      location: 'Nashik, Maharashtra',
-      phone: '+91 94231 67890',
-      email: 'aakash.shinde@outlook.com',
-      time: '5 hours ago',
-      title: 'Blood pressure & diabetes medicine support for seniors',
-      description: 'Coordinating a local monthly medicine drive for elderly residents who need regular prescription refills.',
-      comments: [
-        { id: 102, user: 'Dr. Priya V.', avatarBg: 'bg-indigo-500', text: 'Please email the prescription list to my clinic. We can sponsor the essential supplies.' },
-      ],
-    },
-  ]);
+  const [posts, setPosts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [notification, setNotification] = useState('');
 
   const [showNewPostModal, setShowNewPostModal] = useState(false);
-  const [newPost, setNewPost] = useState({ author: '', category: 'Education', location: '', phone: '', email: '', title: '', description: '' });
+  const [newPost, setNewPost] = useState({ ...EMPTY_POST });
   const [commentInput, setCommentInput] = useState({});
 
-  const handleCreatePost = (e) => {
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [sendingComments, setSendingComments] = useState({});
+
+  // DUPLICATE SUBMISSION PROTECTION
+  const publishingLock = useRef(false);
+  const commentLocks = useRef(new Set());
+
+  // FORMAT COMMENT
+  const formatComment = (comment) => ({
+    id: comment.id,
+    user: comment.full_name || 'Kind Supporter',
+    avatarBg: 'bg-indigo-500',
+    text: comment.content
+  });
+
+  // FORMAT TIME
+  const formatTime = (date) => {
+    return new Date(date).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  // ==========================================
+  // 1. FETCH POSTS AND COMMENTS IN ONE REQUEST
+  // ==========================================
+
+  const fetchPosts = async () => {
+    try {
+      setLoading(true);
+      setLoadError('');
+
+      const res = await fetch('/api/posts');
+      const result = await res.json();
+
+      if (!res.ok || !result.success) {
+        throw new Error('Unable to retrieve posts.');
+      }
+
+      // Comments are now included in the backend response.
+      // No separate API calls are required.
+
+      const formattedPosts = result.data.map((p) => {
+        const locationMatch = p.description?.match(
+          /\|\s*Location:\s*([^|]*)/
+        );
+
+        return {
+          id: p.id,
+          author: p.full_name || 'Anonymous User',
+          category: p.category || 'Education',
+          location: locationMatch?.[1]?.trim() || 'Maharashtra',
+          time: formatTime(p.created_at),
+          title: p.title,
+          description: p.description,
+          comments: Array.isArray(p.comments)
+            ? p.comments.map(formatComment)
+            : []
+        };
+      });
+
+      setPosts(formattedPosts);
+
+    } catch (err) {
+      console.error('Error loading posts:', err);
+
+      setLoadError(
+        'Unable to load community posts. Please try again.'
+      );
+
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPosts();
+  }, []);
+
+  // AUTOMATICALLY DISMISS NOTIFICATIONS
+  useEffect(() => {
+    if (!notification) return;
+
+    const timer = setTimeout(() => {
+      setNotification('');
+    }, 4000);
+
+    return () => clearTimeout(timer);
+  }, [notification]);
+
+  // ==========================================
+  // 2. CREATE A NEW POST
+  // ==========================================
+
+  const handleCreatePost = async (e) => {
     e.preventDefault();
-    if (!newPost.author || !newPost.phone || !newPost.title) return;
 
-    setPosts([
-      { id: Date.now(), ...newPost, time: 'Just now', comments: [] },
-      ...posts,
-    ]);
+    if (publishingLock.current || loading) return;
 
-    setShowNewPostModal(false);
-    setNewPost({ author: '', category: 'Education', location: '', phone: '', email: '', title: '', description: '' });
+    if (!user) {
+      alert('Please sign in to create a post!');
+      return;
+    }
+
+    if (
+      !newPost.title.trim() ||
+      !newPost.description.trim() ||
+      !newPost.location.trim() ||
+      !newPost.phone.trim()
+    ) {
+      alert('Please complete all required fields.');
+      return;
+    }
+
+    publishingLock.current = true;
+    setIsPublishing(true);
+
+    const payload = {
+      title: newPost.title.trim(),
+      category: newPost.category,
+      description:
+        `${newPost.description.trim()} | ` +
+        `Location: ${newPost.location.trim()} | ` +
+        `Phone: ${newPost.phone.trim()} | ` +
+        `Email: ${newPost.email.trim()}`
+    };
+
+    try {
+      const token = await getToken();
+
+      if (!token) {
+        alert('Please sign in again.');
+        return;
+      }
+
+      const res = await fetch('/api/posts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        alert(data.error || 'Failed to publish post.');
+        return;
+      }
+
+      // UPDATE THE INTERFACE WITHOUT RELOADING ALL POSTS
+
+      const createdPost = {
+        id: data.post_id,
+        author:
+          user.fullName ||
+          user.username ||
+          'Anonymous User',
+        category: newPost.category,
+        location: newPost.location.trim(),
+        time: formatTime(new Date()),
+        title: payload.title,
+        description: payload.description,
+        comments: []
+      };
+
+      setPosts(prev => [
+        createdPost,
+        ...prev.filter(p => p.id !== createdPost.id)
+      ]);
+
+      setShowNewPostModal(false);
+      setNewPost({ ...EMPTY_POST });
+
+      setActiveFilter('All');
+      setSearchTerm('');
+
+      setNotification(
+        'Your request was published successfully!'
+      );
+
+    } catch (err) {
+      console.error('Error publishing post:', err);
+
+      alert(
+        'Unable to confirm submission. Refresh the page before retrying.'
+      );
+
+    } finally {
+      publishingLock.current = false;
+      setIsPublishing(false);
+    }
   };
 
-  const handleAddComment = (postId) => {
-    const text = commentInput[postId];
-    if (!text || !text.trim()) return;
+  // ==========================================
+  // 3. ADD COMMENT USING ONE API REQUEST
+  // ==========================================
 
-    const colors = ['bg-indigo-500', 'bg-rose-500', 'bg-amber-500', 'bg-teal-500'];
-    const randomColor = colors[Math.floor(Math.random() * colors.length)];
+  const handleAddComment = async (postId) => {
+    if (commentLocks.current.has(postId) || loading) {
+      return;
+    }
 
-    setPosts(
-      posts.map((post) => {
-        if (post.id === postId) {
-          return {
-            ...post,
-            comments: [...post.comments, { id: Date.now(), user: 'Kind Supporter', avatarBg: randomColor, text }],
-          };
-        }
-        return post;
-      })
-    );
+    if (!user) {
+      alert('Please sign in to leave a comment!');
+      return;
+    }
 
-    setCommentInput({ ...commentInput, [postId]: '' });
+    const text = commentInput[postId]?.trim();
+
+    if (!text) return;
+
+    commentLocks.current.add(postId);
+
+    setSendingComments(prev => ({
+      ...prev,
+      [postId]: true
+    }));
+
+    let commentSaved = false;
+
+    try {
+      const token = await getToken();
+
+      if (!token) {
+        alert('Please sign in again.');
+        return;
+      }
+
+      const res = await fetch('/api/comments', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          post_id: postId,
+          content: text
+        })
+      });
+
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        alert(data.error || 'Failed to send comment.');
+        return;
+      }
+
+      commentSaved = true;
+
+      setCommentInput(prev => ({
+        ...prev,
+        [postId]: ''
+      }));
+
+      // BACKEND NOW RETURNS THE SAVED COMMENT DIRECTLY
+
+      if (data.data && data.data.id != null) {
+        const createdComment = formatComment(data.data);
+
+        setPosts(prev =>
+          prev.map(post =>
+            post.id === postId
+              ? {
+                  ...post,
+                  comments: [
+                    ...post.comments.filter(
+                      c => c.id !== createdComment.id
+                    ),
+                    createdComment
+                  ]
+                }
+              : post
+          )
+        );
+
+        setNotification('Comment sent successfully!');
+
+      } else {
+        setNotification(
+          'Comment saved. Refresh the page to view it.'
+        );
+      }
+
+    } catch (err) {
+      console.error('Error sending comment:', err);
+
+      if (commentSaved) {
+        setNotification(
+          'Comment saved. Refresh the page to view it.'
+        );
+      } else {
+        alert(
+          'Unable to confirm comment submission. Refresh before retrying.'
+        );
+      }
+
+    } finally {
+      commentLocks.current.delete(postId);
+
+      setSendingComments(prev => ({
+        ...prev,
+        [postId]: false
+      }));
+    }
   };
+
+  // ==========================================
+  // 4. SEARCH AND FILTER
+  // ==========================================
 
   const filteredPosts = posts.filter((post) => {
-    const matchesFilter = activeFilter === 'All' || post.category === activeFilter;
+    const matchesFilter =
+      activeFilter === 'All' ||
+      post.category === activeFilter;
+
+    const term = searchTerm.toLowerCase().trim();
+
     const matchesSearch =
-      post.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      post.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      post.author.toLowerCase().includes(searchTerm.toLowerCase());
+      (post.title || '').toLowerCase().includes(term) ||
+      (post.location || '').toLowerCase().includes(term) ||
+      (post.author || '').toLowerCase().includes(term) ||
+      (post.description || '').toLowerCase().includes(term);
+
     return matchesFilter && matchesSearch;
   });
 
+  const updateField = (field, value) => {
+    setNewPost(prev => ({
+      ...prev,
+      [field]: value
+    }));
+  };
+
+  // ==========================================
+  // 5. COMMUNITY BOARD INTERFACE
+  // ==========================================
+
   return (
     <div className="max-w-7xl mx-auto px-6 py-10">
-      {/* Header Bar */}
+
+      {/* SUCCESS NOTIFICATION */}
+
+      {notification && (
+        <div
+          role="status"
+          className="fixed top-24 right-6 z-[70] bg-emerald-600 text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-3 text-sm font-semibold max-w-[90vw]"
+        >
+          <i className="fas fa-check-circle"></i>
+
+          {notification}
+
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setNotification('')}
+            className="ml-3 text-white hover:text-emerald-100"
+          >
+            <i className="fas fa-times"></i>
+          </button>
+        </div>
+      )}
+
+      {/* HEADER */}
+
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+
         <div>
           <h2 className="text-2xl font-black text-slate-900 flex items-center gap-2">
-            <i className="fas fa-heart text-rose-500"></i> Community Board
+
+            <i className="fas fa-heart text-rose-500"></i>
+
+            Community Board
+
           </h2>
-          <p className="text-slate-600 text-xs mt-1">Browse posts, connect via phone/email, and offer direct support.</p>
+
+          <p className="text-slate-600 text-xs mt-1">
+            Browse posts, connect via phone/email,
+            and offer direct support.
+          </p>
         </div>
 
         <button
-          onClick={() => setShowNewPostModal(true)}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2.5 rounded-xl shadow-lg shadow-indigo-500/20 transition transform hover:-translate-y-0.5 text-xs flex items-center gap-2"
+          type="button"
+          disabled={loading || isPublishing}
+          onClick={() => {
+            if (!user) {
+              alert('Please sign in to create a post!');
+              return;
+            }
+            setShowNewPostModal(true);
+          }}
+          className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2.5 rounded-xl shadow-lg shadow-indigo-500/20 transition transform hover:-translate-y-0.5 text-xs flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <i className="fas fa-plus"></i> Post a Need
+          <i className="fas fa-plus"></i>
+
+          Post a Need
+
         </button>
+
       </div>
 
-      {/* Filter and Search Bar */}
+      {/* FILTERS AND SEARCH */}
+
       <div className="flex flex-col md:flex-row gap-3 mb-8 justify-between items-center bg-white/90 backdrop-blur-md p-3.5 rounded-2xl border border-slate-200/80 shadow-sm">
+
         <div className="flex gap-2">
-          {['All', 'Education', 'Healthcare'].map((cat) => (
+
+          {['All', 'Education', 'Healthcare'].map(cat => (
             <button
+              type="button"
               key={cat}
               onClick={() => setActiveFilter(cat)}
               className={`px-4 py-1.5 rounded-xl text-xs font-bold transition ${
@@ -120,223 +456,453 @@ export default function HelpBoard() {
               {cat}
             </button>
           ))}
+
         </div>
 
         <div className="relative w-full md:w-64">
+
           <i className="fas fa-search absolute left-3.5 top-3 text-slate-400 text-xs"></i>
+
           <input
             type="text"
             placeholder="Search location or cause..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={e => setSearchTerm(e.target.value)}
             className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
           />
+
         </div>
+
       </div>
 
-      {/* 2-Column Responsive Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {filteredPosts.map((post) => (
-          <div
-            key={post.id}
-            className="bg-white/90 backdrop-blur-md border border-slate-200/80 rounded-3xl shadow-sm hover:shadow-lg transition p-6 flex flex-col justify-between"
+      {/* LOADING STATE */}
+
+      {loading ? (
+
+        <div className="text-center py-12 text-slate-500 text-xs font-bold">
+
+          <i className="fas fa-spinner fa-spin mr-2 text-indigo-600"></i>
+
+          Connecting to SparshSetu Cloud Database...
+
+          <p className="font-normal mt-2 text-slate-400">
+            The cloud database may take a moment to respond.
+          </p>
+
+        </div>
+
+      ) : loadError ? (
+
+        <div className="text-center py-12">
+
+          <p className="text-rose-600 text-sm font-semibold mb-4">
+            {loadError}
+          </p>
+
+          <button
+            type="button"
+            onClick={fetchPosts}
+            disabled={
+              isPublishing ||
+              Object.values(sendingComments).some(Boolean)
+            }
+            className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
           >
-            <div>
-              <div className="flex justify-between items-center mb-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-gradient-to-tr from-indigo-600 to-rose-500 text-white rounded-full flex items-center justify-center font-bold text-sm shadow-md">
-                    {post.author.charAt(0)}
+            <i className="fas fa-redo mr-2"></i>
+            Try Again
+          </button>
+
+        </div>
+
+      ) : filteredPosts.length === 0 ? (
+
+        <div className="text-center py-12 text-slate-500 text-xs">
+          {posts.length === 0
+            ? 'No requests found. Click "Post a Need" to create a community request!'
+            : 'No requests match your search or filter.'}
+        </div>
+
+      ) : (
+
+        /* COMMUNITY POST CARDS */
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+          {filteredPosts.map(post => (
+
+            <div
+              key={post.id}
+              className="bg-white/90 backdrop-blur-md border border-slate-200/80 rounded-3xl shadow-sm hover:shadow-lg transition p-6 flex flex-col justify-between"
+            >
+
+              <div>
+
+                {/* AUTHOR INFORMATION */}
+
+                <div className="flex justify-between items-center mb-4">
+
+                  <div className="flex items-center gap-3">
+
+                    <div className="w-10 h-10 bg-gradient-to-tr from-indigo-600 to-rose-500 text-white rounded-full flex items-center justify-center font-bold text-sm shadow-md">
+                      {post.author.charAt(0)}
+                    </div>
+
+                    <div>
+
+                      <h4 className="text-sm font-bold text-slate-900">
+                        {post.author}
+                      </h4>
+
+                      <span className="text-[11px] text-slate-500 flex items-center gap-1">
+
+                        <i className="fas fa-location-dot text-rose-500"></i>
+
+                        {post.location} • {post.time}
+
+                      </span>
+
+                    </div>
+
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-slate-900">{post.author}</h4>
-                    <span className="text-[11px] text-slate-500 flex items-center gap-1">
-                      <i className="fas fa-location-dot text-rose-500"></i> {post.location} • {post.time}
-                    </span>
-                  </div>
-                </div>
 
-                <span className={`text-[11px] font-bold px-3 py-1 rounded-full ${
-                  post.category === 'Education' 
-                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' 
-                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                }`}>
-                  {post.category}
-                </span>
-              </div>
+                  {/* CATEGORY */}
 
-              <h3 className="text-base font-bold text-slate-800 mb-2">{post.title}</h3>
-              <p className="text-slate-600 text-xs leading-relaxed mb-5">{post.description}</p>
-            </div>
-
-            <div>
-              {/* Direct Contact Bar */}
-              <div className="bg-gradient-to-r from-indigo-50/60 via-slate-50 to-rose-50/50 border border-indigo-100 rounded-2xl p-3.5 mb-4 flex flex-wrap gap-2 items-center justify-between text-xs">
-                <div className="flex flex-col">
-                  <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                    <i className="fas fa-phone text-emerald-600"></i> {post.phone}
+                  <span
+                    className={`text-[11px] font-bold px-3 py-1 rounded-full ${
+                      post.category === 'Education'
+                        ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                        : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    }`}
+                  >
+                    {post.category}
                   </span>
-                  {post.email && (
-                    <span className="text-slate-500 text-[11px] flex items-center gap-1 mt-0.5">
-                      <i className="fas fa-envelope text-indigo-500"></i> {post.email}
-                    </span>
-                  )}
+
                 </div>
 
-                <a
-                  href={`tel:${post.phone}`}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs transition shadow-sm"
-                >
-                  Call to Verify
-                </a>
+                {/* POST CONTENT */}
+
+                <h3 className="text-base font-bold text-slate-800 mb-2">
+                  {post.title}
+                </h3>
+
+                <p className="text-slate-600 text-xs leading-relaxed mb-5 break-words">
+                  {post.description}
+                </p>
+
               </div>
 
-              {/* Comments Thread */}
+              {/* COMMENTS */}
+
               <div className="border-t border-slate-100 pt-3">
+
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
-                  <i className="fas fa-comments text-indigo-500 mr-1"></i> Comments ({post.comments.length})
+
+                  <i className="fas fa-comments text-indigo-500 mr-1"></i>
+
+                  Comments ({post.comments.length})
+
                 </span>
 
                 <div className="space-y-2 mb-3 max-h-36 overflow-y-auto">
-                  {post.comments.map((comment) => (
-                    <div key={comment.id} className="flex gap-2 items-start bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs">
-                      <div className={`w-5 h-5 rounded-full text-white ${comment.avatarBg || 'bg-slate-600'} flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5`}>
+
+                  {post.comments.map(comment => (
+
+                    <div
+                      key={comment.id}
+                      className="flex gap-2 items-start bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs"
+                    >
+
+                      <div
+                        className={`w-5 h-5 rounded-full text-white ${
+                          comment.avatarBg || 'bg-slate-600'
+                        } flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5`}
+                      >
                         {comment.user.charAt(0)}
                       </div>
-                      <div>
-                        <span className="font-bold text-slate-800 mr-1.5">{comment.user}:</span>
-                        <span className="text-slate-600">{comment.text}</span>
+
+                      <div className="min-w-0 break-words">
+
+                        <span className="font-bold text-slate-800 mr-1.5">
+                          {comment.user}:
+                        </span>
+
+                        <span className="text-slate-600">
+                          {comment.text}
+                        </span>
+
                       </div>
+
                     </div>
+
                   ))}
+
                 </div>
 
+                {/* COMMENT INPUT AND SEND BUTTON */}
+
                 <div className="flex gap-2">
+
                   <input
                     type="text"
                     placeholder="Offer help or comment..."
                     value={commentInput[post.id] || ''}
-                    onChange={(e) => setCommentInput({ ...commentInput, [post.id]: e.target.value })}
-                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                    disabled={!!sendingComments[post.id]}
+                    onChange={e =>
+                      setCommentInput(prev => ({
+                        ...prev,
+                        [post.id]: e.target.value
+                      }))
+                    }
+                    onKeyDown={e => {
+                      if (
+                        e.key === 'Enter' &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        handleAddComment(post.id);
+                      }
+                    }}
+                    className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 disabled:opacity-60"
                   />
-                  <button
-                    onClick={() => handleAddComment(post.id)}
-                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs transition shadow-sm"
-                  >
-                    Send
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
 
-      {/* CREATE NEW POST MODAL */}
+                  <button
+                    type="button"
+                    onClick={() => handleAddComment(post.id)}
+                    disabled={
+                      !!sendingComments[post.id] ||
+                      loading ||
+                      !(commentInput[post.id] || '').trim()
+                    }
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+
+                    {sendingComments[post.id] ? (
+                      <>
+                        <i className="fas fa-spinner fa-spin mr-1"></i>
+                        Sending...
+                      </>
+                    ) : 'Send'}
+
+                  </button>
+
+                </div>
+
+              </div>
+
+            </div>
+
+          ))}
+
+        </div>
+
+      )}
+
+      {/* CREATE POST MODAL */}
+
       {showNewPostModal && (
+
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="bg-white border border-slate-200 p-6 rounded-3xl w-full max-w-md shadow-2xl">
+
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="post-modal-title"
+            className="bg-white border border-slate-200 p-6 rounded-3xl w-full max-w-md shadow-2xl max-h-[90vh] overflow-y-auto"
+          >
+
             <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Post a Request</h3>
-              <button onClick={() => setShowNewPostModal(false)} className="text-slate-400 hover:text-slate-600">
+
+              <h3
+                id="post-modal-title"
+                className="text-base font-bold text-slate-900"
+              >
+                Post a Request
+              </h3>
+
+              <button
+                type="button"
+                aria-label="Close"
+                disabled={isPublishing}
+                onClick={() => setShowNewPostModal(false)}
+                className="text-slate-400 hover:text-slate-600 disabled:opacity-40"
+              >
                 <i className="fas fa-times"></i>
               </button>
+
             </div>
 
-            <form onSubmit={handleCreatePost} className="space-y-3">
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 uppercase">Your Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g., Sunita Patil"
-                  value={newPost.author}
-                  onChange={(e) => setNewPost({ ...newPost, author: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-slate-800 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none mt-1"
-                />
-              </div>
+            <form onSubmit={handleCreatePost}>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase">Phone Number</label>
-                  <input
-                    type="tel"
-                    required
-                    placeholder="+91 98220..."
-                    value={newPost.phone}
-                    onChange={(e) => setNewPost({ ...newPost, phone: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-slate-800 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none mt-1"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase">Email (Optional)</label>
-                  <input
-                    type="email"
-                    placeholder="email@example.com"
-                    value={newPost.email}
-                    onChange={(e) => setNewPost({ ...newPost, email: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-slate-800 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none mt-1"
-                  />
-                </div>
-              </div>
+              <fieldset
+                disabled={isPublishing}
+                className="space-y-3 disabled:opacity-70"
+              >
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase">Category</label>
-                  <select
-                    value={newPost.category}
-                    onChange={(e) => setNewPost({ ...newPost, category: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-800 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none mt-1"
-                  >
-                    <option value="Education">Education</option>
-                    <option value="Healthcare">Healthcare</option>
-                  </select>
+                {/* CONTACT INFORMATION */}
+
+                <div className="grid grid-cols-2 gap-2">
+
+                  <div>
+                    <label className={LABEL_STYLE}>
+                      Phone Number
+                    </label>
+
+                    <input
+                      type="tel"
+                      required
+                      placeholder="+91 98220..."
+                      value={newPost.phone}
+                      onChange={e =>
+                        updateField('phone', e.target.value)
+                      }
+                      className={INPUT_STYLE}
+                    />
+                  </div>
+
+                  <div>
+                    <label className={LABEL_STYLE}>
+                      Email (Optional)
+                    </label>
+
+                    <input
+                      type="email"
+                      placeholder="email@example.com"
+                      value={newPost.email}
+                      onChange={e =>
+                        updateField('email', e.target.value)
+                      }
+                      className={INPUT_STYLE}
+                    />
+                  </div>
+
                 </div>
+
+                {/* PRIVACY NOTICE */}
+
+                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-100 rounded-lg p-2">
+                  Contact details entered here will be publicly visible.
+                  Only share information you have permission to publish.
+                </p>
+
+                {/* CATEGORY AND LOCATION */}
+
+                <div className="grid grid-cols-2 gap-2">
+
+                  <div>
+                    <label className={LABEL_STYLE}>
+                      Category
+                    </label>
+
+                    <select
+                      value={newPost.category}
+                      onChange={e =>
+                        updateField('category', e.target.value)
+                      }
+                      className={INPUT_STYLE}
+                    >
+                      <option value="Education">
+                        Education
+                      </option>
+
+                      <option value="Healthcare">
+                        Healthcare
+                      </option>
+
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className={LABEL_STYLE}>
+                      Location
+                    </label>
+
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g., Pune"
+                      value={newPost.location}
+                      onChange={e =>
+                        updateField('location', e.target.value)
+                      }
+                      className={INPUT_STYLE}
+                    />
+                  </div>
+
+                </div>
+
+                {/* TITLE */}
+
                 <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase">Location</label>
+                  <label className={LABEL_STYLE}>
+                    Title / Summary
+                  </label>
+
                   <input
                     type="text"
                     required
-                    placeholder="e.g., Pune"
-                    value={newPost.location}
-                    onChange={(e) => setNewPost({ ...newPost, location: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-slate-800 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none mt-1"
+                    maxLength={255}
+                    placeholder="e.g., School fees or medicine support"
+                    value={newPost.title}
+                    onChange={e =>
+                      updateField('title', e.target.value)
+                    }
+                    className={INPUT_STYLE}
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 uppercase">Title / Summary</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g., School fees or medicine support"
-                  value={newPost.title}
-                  onChange={(e) => setNewPost({ ...newPost, title: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-slate-800 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none mt-1"
-                />
-              </div>
+                {/* DESCRIPTION */}
 
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 uppercase">Details</label>
-                <textarea
-                  rows="3"
-                  placeholder="Describe the exact assistance required..."
-                  value={newPost.description}
-                  onChange={(e) => setNewPost({ ...newPost, description: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-slate-800 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none mt-1"
-                ></textarea>
-              </div>
+                <div>
+                  <label className={LABEL_STYLE}>
+                    Details
+                  </label>
+
+                  <textarea
+                    rows="3"
+                    required
+                    placeholder="Describe the exact assistance required..."
+                    value={newPost.description}
+                    onChange={e =>
+                      updateField('description', e.target.value)
+                    }
+                    className={INPUT_STYLE}
+                  />
+                </div>
+
+              </fieldset>
+
+              {/* PUBLISH BUTTON */}
 
               <button
                 type="submit"
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl transition text-xs shadow-md mt-2"
+                disabled={isPublishing || loading}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl transition text-xs shadow-md mt-4 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Publish Request
+
+                {isPublishing ? (
+                  <>
+                    <i className="fas fa-spinner fa-spin mr-2"></i>
+                    Publishing...
+                  </>
+                ) : 'Publish Request'}
+
               </button>
+
+              {isPublishing && (
+                <p className="text-center text-[11px] text-slate-500 mt-3">
+                  Saving your request to the cloud database.
+                  Please do not close this window.
+                </p>
+              )}
+
             </form>
+
           </div>
+
         </div>
+
       )}
+
     </div>
   );
 }

@@ -1,7 +1,13 @@
-flask
-flask-cors
-opencv-python
+Flask
+Flask-CORS
+PyMySQL
+python-dotenv
+opencv-python-headless
+numpy
 pytesseract
 pymupdf
 reportlab
 werkzeug
+clerk-backend-api
+psycopg[binary,pool]==3.3.10
+gunicorn

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useUser, useAuth } from '@clerk/react';
 import Navbar from './components/Navbar';
 import HeroSection from './components/HeroSection';
 import DocumentScanner from './components/DocumentScanner';
@@ -6,6 +7,46 @@ import HelpBoard from './components/HelpBoard';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('home');
+  const { getToken } = useAuth();
+  const { user, isSignedIn } = useUser();
+
+  // --- AUTOMATICALLY SYNC USER TO MYSQL (sparshsetu_db) ---
+  useEffect(() => {
+    const syncUser = async () => {
+        if (!isSignedIn || !user) return;
+
+        try {
+            const token = await getToken();
+
+            if (!token) return;
+
+            const res = await fetch('/api/users/sync', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    full_name: user.fullName || user.username || 'Anonymous User',
+                    email: user.primaryEmailAddress?.emailAddress || '',
+                    profile_image_url: user.imageUrl || ''
+                })
+            });
+
+            const data = await res.json();
+
+            if (res.ok && data.success) {
+                console.log('User successfully synced to MySQL');
+            } else {
+                console.error('User synchronization failed');
+            }
+        } catch (error) {
+            console.error('Synchronization error:', error);
+        }
+    };
+
+    syncUser();
+}, [isSignedIn, user, getToken]);
 
   return (
     <div className="min-h-screen flex flex-col justify-between bg-gradient-to-br from-slate-100 via-indigo-50/40 to-rose-50/30 text-slate-900 font-sans relative overflow-x-hidden">
@@ -36,7 +77,7 @@ export default function App() {
       <footer className="bg-slate-900 text-white mt-16 py-12 px-6 relative z-10">
         <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8 text-xs">
           <div>
-            <h3 className="text-lg font-black mb-3">SevaSetu</h3>
+            <h3 className="text-lg font-black mb-3">SparshSetu</h3>
             <p className="text-slate-400 leading-relaxed">
               Dedicated to connecting people in need directly with people who can help.
             </p>
@@ -58,7 +99,7 @@ export default function App() {
           </div>
         </div>
         <div className="max-w-7xl mx-auto border-t border-slate-800 mt-8 pt-6 text-center text-slate-500">
-          © 2026 SevaSetu • Social Impact Project
+          © 2026 SparshSetu • Social Impact Project
         </div>
       </footer>
     </div>
