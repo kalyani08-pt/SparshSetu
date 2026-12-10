@@ -7,7 +7,7 @@ import pytesseract
 
 MAX_PDF_PAGES = 5
 MAX_IMAGE_PIXELS = 12000000
-OCR_TIMEOUT = 30
+OCR_TIMEOUT = 120
 OCR_LANGUAGES = "eng+hin+mar"
 
 
