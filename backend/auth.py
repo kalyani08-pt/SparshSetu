@@ -2,7 +2,8 @@ import os
 from functools import wraps
 from pathlib import Path
 from dotenv import load_dotenv
-from flask import request, jsonify, g
+from flask import request, jsonify, g, current_app
+
 from clerk_backend_api import (
     authenticate_request,
     AuthenticateRequestOptions
@@ -26,6 +27,10 @@ def require_auth(func):
         ]
 
         if not secret_key or not authorized_parties:
+            current_app.logger.error(
+                "Clerk authentication configuration missing"
+            )
+
             return jsonify({
                 "success": False,
                 "error": "Authentication not configured"
@@ -34,6 +39,7 @@ def require_auth(func):
         if not request.headers.get(
             "Authorization", ""
         ).startswith("Bearer "):
+
             return jsonify({
                 "success": False,
                 "error": "Authentication required"
@@ -49,7 +55,19 @@ def require_auth(func):
             )
 
             if not state.is_signed_in or not state.payload:
-                raise ValueError("Invalid session")
+
+                reason = getattr(state, "reason", None)
+
+                current_app.logger.warning(
+                    "Authentication rejected: route=%s reason=%s",
+                    request.path,
+                    getattr(reason, "name", "UNKNOWN")
+                )
+
+                return jsonify({
+                    "success": False,
+                    "error": "Invalid or expired session"
+                }), 401
 
             user_id = state.payload.get("sub")
 
@@ -58,7 +76,14 @@ def require_auth(func):
 
             g.user_id = user_id
 
-        except Exception:
+        except Exception as exc:
+
+            current_app.logger.error(
+                "Authentication exception: route=%s type=%s",
+                request.path,
+                type(exc).__name__
+            )
+
             return jsonify({
                 "success": False,
                 "error": "Invalid or expired session"
