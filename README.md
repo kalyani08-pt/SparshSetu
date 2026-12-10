@@ -1,4 +1,4 @@
-
+![SparshSetu Banner](assets/banner.png)
 # 🤝 SparshSetu — AI-Assisted Community Support Platform
 
 ![Version](https://img.shields.io/badge/Version-2.0-blue)
