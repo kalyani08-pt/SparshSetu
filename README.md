@@ -96,6 +96,28 @@ Users can review and correct extracted information before generating an applicat
 
 ---
 
+
+## 📸 Application Screenshots
+
+### 🏠 Homepage
+
+![SparshSetu Homepage](assets/homepage.png)
+
+### 🤝 Community Support Board
+
+![Community Board](assets/community-board.png)
+
+### 📝 Create a Support Request
+
+![Create Request](assets/create-request.png)
+
+### 🧠 AI Document Portal
+
+![Document Portal](assets/document-portal.png)
+
+---
+
+
 ## 🛠️ Technology Stack
 
 | Layer | Technologies |
