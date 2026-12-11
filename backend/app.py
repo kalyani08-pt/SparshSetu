@@ -1,5 +1,7 @@
 
 import os
+import re
+import time
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
 
@@ -12,16 +14,16 @@ from flask import (
     g
 )
 
-from werkzeug.utils import secure_filename
 from auth import require_auth
 from database import pool
 
 from ocr_engine import (
-    extract_text_from_pdf,
-    extract_text_from_image,
-    parse_extracted_data
+    extract_text_from_pdf_with_confidence,
+    extract_text_from_image_with_confidence
 )
 
+from document_extractor import extract_document_fields
+from document_merger import merge_documents
 from pdf_generator import generate_pdf_buffer
 
 
@@ -628,59 +630,94 @@ def api_upload():
     try:
 
         extracted_text = []
+        documents = []
+        document_details = []
+        started = time.monotonic()
 
-        # Every request receives its own temporary directory.
-        with TemporaryDirectory(
-            prefix="sparshsetu_"
-        ) as temp_dir:
+        with TemporaryDirectory(prefix="sparshsetu_") as temp_dir:
+            for index, (file, extension) in enumerate(validated_files):
+                # Bound total work between files; individual OCR calls
+                # still use the timeout configured in ocr_engine.py.
+                if time.monotonic() - started > 240:
+                    return error_response(
+                        "Processing took too long. Try fewer pages or files.",
+                        408
+                    )
 
-            for index, (file, extension) in enumerate(
-                validated_files
-            ):
-
-                safe_name = secure_filename(
-                    file.filename
-                )
-
-                full_path = os.path.join(
-                    temp_dir,
-                    f"{index}_{safe_name}"
-                )
-
+                full_path = os.path.join(temp_dir, f"{index}.{extension}")
                 file.save(full_path)
 
                 if extension == "pdf":
-
-                    text = extract_text_from_pdf(
-                        full_path
-                    )
-
+                    result = extract_text_from_pdf_with_confidence(full_path)
                 else:
+                    result = extract_text_from_image_with_confidence(full_path)
 
-                    text = extract_text_from_image(
-                        full_path
-                    )
+                text = result["text"]
 
-                extracted_text.append(text)
+                # Mask Aadhaar-like 12-digit sequences before extraction
+                # or returning raw text. This is pattern-based, not validation.
+                safe_text = re.sub(
+                    r"(?<![0-9])[2-9][0-9]{3}[ -]?[0-9]{4}[ -]?([0-9]{4})(?![0-9])",
+                    r"XXXX XXXX \1",
+                    text
+                )
 
-        # Temporary files are deleted automatically here.
+                document = extract_document_fields(text)
+                # Defense in depth for unexpected classifier results.
+                for field, value in document["fields"].items():
+                    if isinstance(value, str):
+                        document["fields"][field] = re.sub(
+                            r"(?<![0-9])[2-9][0-9]{3}[ -]?[0-9]{4}[ -]?([0-9]{4})(?![0-9])",
+                            r"XXXX XXXX \1",
+                            value
+                        )
+
+                documents.append(document)
+                extracted_text.append(safe_text)
+                document_details.append({
+                    "document_index": index + 1,
+                    "document_type": document["document_type"],
+                    "match_score": document["match_score"],
+                    "confidence": result["confidence"],
+                    "ocr_pages": result.get("ocr_pages", 1),
+                    "digital_pages": result.get("digital_pages", 0),
+                    "readable": bool(text.strip())
+                })
+
         merged_text = "\n".join(extracted_text)
 
         if not merged_text.strip():
-
             return error_response(
                 "No readable text was detected. Try a clearer document.",
                 422
             )
 
-        extracted = parse_extracted_data(
-            merged_text
+        merged = merge_documents(documents)
+
+        # Do not prefill a combined identity when name or DOB conflicts.
+        identity_conflict = any(
+            field in merged["conflicts"] for field in ("name", "dob")
         )
+        if identity_conflict:
+            merged["fields"] = {field: "" for field in merged["fields"]}
+            merged["field_sources"] = {}
+            merged["completeness"] = 0.0
+            merged["missing_fields"] = [
+                field for field in merged["fields"]
+                if field not in merged["conflicts"]
+                and not (field == "id_number" and merged["requires_id_selection"])
+            ]
 
         return jsonify({
             "success": True,
-            "data": extracted,
-            "raw_text": merged_text
+            "data": merged["fields"],
+            "raw_text": merged_text,
+            "review": {
+                **merged,
+                "identity_conflict": identity_conflict,
+                "requires_review": True,
+                "documents": document_details
+            }
         })
 
     except ValueError:
