@@ -122,7 +122,7 @@ export default function HeroSection({ setActiveTab }) {
           <div>
             <h2 className="text-3xl md:text-4xl font-black text-slate-900 mb-4">About Us</h2>
             <p className="text-slate-900 text-sm md:text-base leading-relaxed mb-6 font-medium">
-              SevaSetu was created to ensure grassroots help reaches everyone. By linking people directly via verified contact numbers and public discussion threads, we remove delays and build trust.
+              SparshSetu was created to ensure grassroots help reaches everyone. By linking people directly via shared contact details and public discussion threads, we remove delays and build trust.
             </p>
             <button 
               onClick={() => setActiveTab('helpboard')}

@@ -15,7 +15,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
             <i className="fas fa-hands-holding-child"></i>
           </div>
           <span className="text-xl font-extrabold tracking-tight text-slate-900">
-            Seva<span className="text-blue-600">Setu</span>
+            Sparsh<span className="text-blue-600">Setu</span>
           </span>
         </div>
 
