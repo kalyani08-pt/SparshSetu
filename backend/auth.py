@@ -86,6 +86,14 @@ def require_auth(func):
             if not isinstance(user_id, str) or not user_id:
                 raise ValueError("Missing user identity")
 
+            # A verified Clerk session alone does not confer membership.
+            approved = {entry.strip() for entry in
+                        os.getenv("SS_APPROVED_CLERK_IDS", "").split(",")
+                        if entry.strip()}
+            if user_id not in approved:
+                return jsonify(success=False, code="approval_required",
+                               error="Owner approval required."), 403
+
             g.user_id = user_id
 
         except Exception as exc:

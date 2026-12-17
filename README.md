@@ -519,8 +519,11 @@ SparshSetu is a portfolio demonstration.
 Users should upload only fictional or redacted
 documents and avoid unnecessary personal information.
 
-Community posts may contain publicly displayed
-contact information.
+### Owner-approved membership
+
+Visitors can explore fictional posts and a static document example. Only approved members can read real contact details, post, comment or process files. Use Clerk Invite-only mode for this specific application. Before deployment, set the backend variable `SS_APPROVED_CLERK_IDS` to the comma-separated user IDs of verified owners. An empty list blocks all private operations. Keep IDs out of Git and Vite variables.
+
+To approve someone, invite their email through Clerk, verify the accepted account and append its ID on Render. Save and deploy. To revoke access, remove the ID, deploy and revoke their Clerk sessions. Run `python tests/access.py` to check the Flask guard with simulated identities.
 
 The platform does not independently verify phone
 numbers, personal identities or document authenticity.
@@ -540,9 +543,9 @@ security audit.
 |---|---|---|---|
 | GET | `/api/health` | Public | Database health check |
 | POST | `/api/users/sync` | Required | Synchronize authenticated user |
-| GET | `/api/posts` | Public | Retrieve posts and comments |
+| GET | `/api/posts` | Required | Retrieve posts and comments |
 | POST | `/api/posts` | Required | Create community request |
-| GET | `/api/posts/<post_id>/comments` | Public | Retrieve comments |
+| GET | `/api/posts/<post_id>/comments` | Required | Retrieve comments |
 | POST | `/api/comments` | Required | Submit comment |
 | POST | `/api/upload` | Required | Process documents |
 | POST | `/api/download-pdf` | Required | Generate application PDF |
@@ -671,6 +674,7 @@ DATABASE_URL=your_postgresql_connection_string
 CLERK_SECRET_KEY=your_clerk_secret_key
 CLERK_JWT_KEY="your_clerk_jwt_verification_public_key"
 CLERK_AUTHORIZED_PARTIES=http://localhost:3000
+SS_APPROVED_CLERK_IDS=
 ```
 
 Use the actual PEM-formatted JWT verification public

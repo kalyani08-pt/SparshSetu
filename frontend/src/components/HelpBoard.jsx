@@ -65,7 +65,12 @@ export default function HelpBoard() {
       setLoading(true);
       setLoadError('');
 
-      const res = await fetch('/api/posts');
+      const token = await getToken();
+      if (!token) throw new Error('Please sign in again.');
+      const res = await fetch('/api/posts', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store'
+      });
       const result = await res.json();
 
       if (!res.ok || !result.success) {
