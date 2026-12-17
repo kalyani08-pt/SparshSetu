@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useUser, useAuth } from '@clerk/react';
+import Preview from './components/Preview';
 import Navbar from './components/Navbar';
 import HeroSection from './components/HeroSection';
 import DocumentScanner from './components/DocumentScanner';
@@ -10,43 +11,42 @@ export default function App() {
   const { getToken } = useAuth();
   const { user, isSignedIn } = useUser();
 
-  // --- AUTOMATICALLY SYNC USER TO MYSQL (sparshsetu_db) ---
+  const [access, setAccess] = useState(null);
+  const [retry, setRetry] = useState(0);
+  const id = isSignedIn ? user?.id : null;
+  const status = id && access?.id === id ? access.status : 'preview';
+  const member = status === 'member';
+
   useEffect(() => {
-    const syncUser = async () => {
-        if (!isSignedIn || !user) return;
-
-        try {
-            const token = await getToken();
-
-            if (!token) return;
-
-            const res = await fetch('/api/users/sync', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    full_name: user.fullName || user.username || 'Anonymous User',
-                    email: user.primaryEmailAddress?.emailAddress || '',
-                    profile_image_url: user.imageUrl || ''
-                })
-            });
-
-            const data = await res.json();
-
-            if (res.ok && data.success) {
-                console.log('User successfully synced to MySQL');
-            } else {
-                console.error('User synchronization failed');
-            }
-        } catch (error) {
-            console.error('Synchronization error:', error);
-        }
+    if (!id) { setAccess(null); return; }
+    const controller = new AbortController();
+    const finish = status => {
+      if (!controller.signal.aborted) setAccess({ id, status });
     };
+    async function sync() {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error();
+        const response = await fetch('/api/users/sync', {
+          method: 'POST', signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({
+            full_name: user.fullName || user.username || 'Anonymous User',
+            email: user.primaryEmailAddress?.emailAddress || '',
+            profile_image_url: user.imageUrl || ''
+          })
+        });
+        const data = await response.json();
+        if (response.status === 403 && data.code === 'approval_required') finish('restricted');
+        else finish(response.ok && data.success ? 'member' : 'error');
+      } catch { finish('error'); }
+    }
+    sync();
+    return () => controller.abort();
+  }, [id, user, getToken, retry]);
 
-    syncUser();
-}, [isSignedIn, user, getToken]);
+  const preview = <Preview tab={activeTab} setTab={setActiveTab}
+    status={status} retry={() => setRetry(n => n + 1)} />;
 
   return (
     <div className="min-h-screen flex flex-col justify-between bg-gradient-to-br from-slate-100 via-indigo-50/40 to-rose-50/30 text-slate-900 font-sans relative overflow-x-hidden">
@@ -57,19 +57,19 @@ export default function App() {
       <div className="absolute bottom-1/3 left-1/4 w-80 h-80 bg-amber-400/10 rounded-full blur-3xl pointer-events-none"></div>
 
       <div className="relative z-10">
-        <Navbar activeTab={activeTab} setActiveTab={setActiveTab} />
+        <Navbar member={member} activeTab={activeTab} setActiveTab={setActiveTab} />
 
-        <main className="flex-grow my-6">
+        <main key={id || "guest"} className="flex-grow my-6">
           {activeTab === 'home' && (
             <>
               <HeroSection setActiveTab={setActiveTab} />
               <div className="mt-16">
-                <HelpBoard />
+                {member ? <HelpBoard /> : preview}
               </div>
             </>
           )}
-          {activeTab === 'scanner' && <DocumentScanner />}
-          {activeTab === 'helpboard' && <HelpBoard />}
+          {activeTab === 'scanner' && (member ? <DocumentScanner /> : preview)}
+          {activeTab === 'helpboard' && (member ? <HelpBoard /> : preview)}
         </main>
       </div>
 
@@ -91,11 +91,8 @@ export default function App() {
             </ul>
           </div>
           <div>
-            <h4 className="font-bold uppercase tracking-wider mb-3 text-slate-300">Stay Updated</h4>
-            <div className="flex gap-2">
-              <input type="email" placeholder="Enter your email" className="bg-slate-800 placeholder-slate-500 px-3 py-2 rounded-lg text-xs border border-slate-700 text-white focus:outline-none w-full" />
-              <button className="bg-rose-500 hover:bg-rose-600 text-white font-bold px-4 py-2 rounded-lg text-xs transition">Subscribe</button>
-            </div>
+            <h4 className="font-bold uppercase tracking-wider mb-3 text-slate-300">Member access</h4>
+            <p className="text-slate-300">Message Kalyani Patil privately on LinkedIn to request an invitation. Please leave personal documents out of your message.</p>
           </div>
         </div>
         <div className="max-w-7xl mx-auto border-t border-slate-800 mt-8 pt-6 text-center text-slate-500">

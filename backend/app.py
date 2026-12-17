@@ -238,6 +238,7 @@ def sync_user():
 # ==================================================
 
 @app.route("/api/posts", methods=["GET"])
+@require_auth
 def get_posts():
 
     try:
@@ -417,6 +418,7 @@ def create_post():
     "/api/posts/<int:post_id>/comments",
     methods=["GET"]
 )
+@require_auth
 def get_comments(post_id):
 
     try:

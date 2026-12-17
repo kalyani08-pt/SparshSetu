@@ -1,7 +1,7 @@
 import React from 'react';
 import { Show, SignInButton, UserButton } from "@clerk/react";
 
-export default function Navbar({ activeTab, setActiveTab }) {
+export default function Navbar({ activeTab, setActiveTab, member }) {
   return (
     <nav className="sticky top-4 z-50 max-w-7xl mx-auto px-4">
       <div className="bg-white/95 backdrop-blur-md border border-slate-200/80 rounded-2xl px-6 py-3.5 flex flex-wrap justify-between items-center gap-4 shadow-lg shadow-slate-200/50">
@@ -47,7 +47,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
             onClick={() => setActiveTab('helpboard')}
             className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-xl text-xs transition shadow-md shadow-blue-600/20"
           >
-            Contribute Now
+            {member ? 'Contribute Now' : 'Explore demo'}
           </button>
 
           {/* When User is Logged Out */}
